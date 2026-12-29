@@ -117,6 +117,29 @@
         </div>
 
         <div class="section">
+            <h2>CinePro / OMSS (optional external service)</h2>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="cineProEnabled" class="checkbox-group">
+                    Enable CinePro adapter
+                </label>
+            </div>
+            <div class="form-group">
+                <label for="cineProBaseUrl">CinePro base URL</label>
+                <input type="text" id="cineProBaseUrl" value="http://127.0.0.1:3000" placeholder="http://127.0.0.1:3000">
+            </div>
+            <div class="form-group">
+                <label for="cineProApiKey">CinePro bearer token (optional)</label>
+                <input type="text" id="cineProApiKey" value="" placeholder="Optional Authorization: Bearer token">
+            </div>
+            <div class="form-group">
+                <label for="tmdbApiKey">TMDB API key (for CinePro title search/featured)</label>
+                <input type="text" id="tmdbApiKey" value="" placeholder="TMDB v3 API key or v4 read token">
+            </div>
+            <div class="source-info">CinePro is not bundled with this plugin. OMSS resolves streams by TMDB id only, so title search and featured use TMDB when a key is provided.</div>
+        </div>
+
+        <div class="section">
             <h2>Streaming Sources</h2>
             <div class="toggle-all">
                 <button class="btn" id="enableAll">Enable All</button>
@@ -162,6 +185,10 @@
             document.getElementById('useProxy').checked = !!cfg.UseProxy;
             document.getElementById('proxyUrl').value = cfg.ProxyUrl || '';
             document.getElementById('proxyGroup').style.display = cfg.UseProxy ? 'block' : 'none';
+            document.getElementById('cineProEnabled').checked = !!cfg.CineProEnabled;
+            document.getElementById('cineProBaseUrl').value = cfg.CineProBaseUrl || 'http://127.0.0.1:3000';
+            document.getElementById('cineProApiKey').value = cfg.CineProApiKey || '';
+            document.getElementById('tmdbApiKey').value = cfg.TmdbApiKey || '';
         }
 
         async function loadConfig() {
@@ -288,7 +315,11 @@
                 DefaultLanguage: document.getElementById('defaultLanguage').value,
                 IncludeAnime: document.getElementById('includeAnime').checked,
                 IncludeTVShows: document.getElementById('includeTVShows').checked,
-                IncludeDocumentaries: document.getElementById('includeDocumentaries').checked
+                IncludeDocumentaries: document.getElementById('includeDocumentaries').checked,
+                CineProEnabled: document.getElementById('cineProEnabled').checked,
+                CineProBaseUrl: document.getElementById('cineProBaseUrl').value.trim() || 'http://127.0.0.1:3000',
+                CineProApiKey: document.getElementById('cineProApiKey').value.trim(),
+                TmdbApiKey: document.getElementById('tmdbApiKey').value.trim()
             };
 
             try {
@@ -340,6 +371,10 @@
                 document.getElementById('useProxy').checked = false;
                 document.getElementById('proxyUrl').value = '';
                 document.getElementById('proxyGroup').style.display = 'none';
+                document.getElementById('cineProEnabled').checked = false;
+                document.getElementById('cineProBaseUrl').value = 'http://127.0.0.1:3000';
+                document.getElementById('cineProApiKey').value = '';
+                document.getElementById('tmdbApiKey').value = '';
 
                 applyRecommendedSources();
             }

@@ -68,6 +68,7 @@
         .stream-quality.480p, .stream-quality.q-480p { background: #f39c12; }
         .stream-format { font-size: 12px; color: #aaa; }
         .stream-language { font-size: 12px; color: #aaa; }
+        .stream-provider { font-size: 12px; font-weight: 600; color: #00d8a3; }
         .stream-btn { padding: 10px 20px; background: #00d8a3; color: #1a1a1a; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; }
         .stream-btn:hover { background: #00e8b3; }
         
@@ -461,9 +462,14 @@
                     language.className = 'stream-language';
                     language.textContent = link.Language || '';
 
+                    const provider = document.createElement('span');
+                    provider.className = 'stream-provider';
+                    provider.textContent = link.Provider || '';
+
                     info.appendChild(quality);
                     info.appendChild(format);
                     info.appendChild(language);
+                    if (link.Provider) info.appendChild(provider);
 
                     const actions = document.createElement('div');
                     actions.style.display = 'flex';

@@ -1,176 +1,119 @@
 # FMHY Free Movies Jellyfin Plugin
 
-A Jellyfin plugin that fetches free movie content from sources defined in [fmhy.net](https://fmhy.net) and allows users to stream them directly in Jellyfin.
-
-## Features
-
-- **200+ Streaming Sources**: Curated list from fmhy.net including stream aggregators, P-Stream forks, dedicated servers, multi-server sites, legal free-with-ads services, video platforms, and classics/public domain archives
-- **Categories**: Browse by Stream Aggregators, P-Stream Forks, Dedicated-Server, Multi-Server, Free w/ Ads, Video Streaming, Classics/Public Domain
-- **Search**: Search across all enabled sources simultaneously
-- **Featured Movies**: Trending/popular movies from top sources
-- **Quality Selection**: Multiple quality options (4K, 1080p, 720p, 480p)
-- **Auto-Next**: Automatic next episode playback for supported sources
-- **Configuration**: Enable/disable sources, set preferences, configure proxy
-- **Responsive UI**: Works on desktop, tablet, and mobile
-
-## Source Categories
-
-| Category | Count | Description |
-|----------|-------|-------------|
-| Stream Aggregators | 50+ | Sites with custom players (Movy, Cinejoy, PopcornMovies, etc.) |
-| P-Stream Forks | 13 | movie-web/P-Stream forks with extra sources (Cinecat, Aether, etc.) |
-| Dedicated-Server | 30 | Single player/server focus (Atlantic, NEPU, EE3, etc.) |
-| Multi-Server | 50+ | Multiple player choices (1Shows, AniCine, HydraHD, etc.) |
-| Free w/ Ads (Legal) | 20 | Legal free streaming (Tubi, Plex, Pluto, Kanopy, etc.) |
-| Video Streaming | 10 | General platforms (YouTube, Vimeo, Dailymotion, etc.) |
-| Classics/Public Domain | 100+ | Archives (Internet Archive, BFI, Library of Congress, etc.) |
-
-## Installation
-
-### Method 1: Manual Installation (Recommended)
-
-1. Download the latest release `FmhyPlugin.zip`
-2. Extract to your Jellyfin plugins directory:
-   - **Linux**: `/var/lib/jellyfin/plugins/`
-   - **Windows**: `C:\ProgramData\Jellyfin\Server\plugins\`
-   - **Docker**: `/config/plugins/`
-3. Restart Jellyfin
-4. Go to **Dashboard → Plugins → FMHY Free Movies** to configure
-
-### Method 2: Repository Installation
-
-Add this repository to Jellyfin's plugin repositories:
-```
-https://github.com/your-repo/fmhy-jellyfin-plugin/releases/latest
-```
-
-## Configuration
-
-1. Navigate to **Dashboard → Plugins → FMHY Free Movies**
-2. **General Settings**:
-   - Enable/disable adult content, anime, TV shows, documentaries
-   - Set preferred quality (4K, 1080p, 720p, 480p)
-   - Configure cache duration, request timeout, user agent
-   - Set up proxy if needed
-3. **Streaming Sources**:
-   - Enable/disable individual sources
-   - Use "Enable Recommended" for a curated list of reliable sources
-   - Sources are grouped by category for easy management
-
-## Usage
-
-### Browse Movies
-- Go to **Plugins → FMHY Browse** in Jellyfin web UI
-- Browse featured movies on the home page
-- Filter by category using the category buttons
-- Search for specific movies using the search box
-
-### Stream a Movie
-1. Click on any movie card to open details
-2. Select a stream link (multiple qualities available)
-3. Click "Play" to start streaming in Jellyfin's player
-
-## Supported Clients
-
-- ✅ Jellyfin Web
-- ✅ Jellyfin Android TV / Fire TV
-- ✅ Jellyfin iOS / Android
-- ✅ Jellyfin Desktop (Electron)
-- ✅ Jellyfin Kodi Addon
-- ✅ Jellyfin Roku (limited)
+A Jellyfin plugin that lists free movie sources curated from [fmhy.net](https://fmhy.net) and provides a browse/search UI with external stream links. Source list inspired by FMHY; see [Credits](#credits).
 
 ## Requirements
 
-- Jellyfin 10.9.0 or later
-- .NET 8.0 Runtime
-- Internet connection for fetching content
+- **Jellyfin 12.4** (plugin ABI `12.4.0.0`, server and web)
+- **.NET 10** (Jellyfin 12 ships the .NET 10 runtime)
+- Plugin GUID: `a1b2c3d4-e5f6-7890-abcd-ef1234567890`
 
-## Legal Disclaimer
+This plugin targets Jellyfin 12.4 only. It is not compatible with Jellyfin 10.x or 11.x.
 
-This plugin only provides links to publicly available streaming sources listed on fmhy.net. The plugin does not host any content. Users are responsible for complying with their local laws regarding streaming content. The plugin author is not responsible for any content accessed through this plugin.
+## Installation (Termux / Linux)
 
-Some sources may require:
-- Ad blocker (uBlock Origin recommended)
-- VPN for geo-restricted content
-- Account registration
+1. Download or build `FmhyPlugin.zip`.
+2. Extract into a **plugin subfolder** under your Jellyfin plugins directory. For Termux that is:
 
-## Building from Source
+   ```bash
+   PLUGIN_DIR="$HOME/.local/share/jellyfin/plugins/FmhyPlugin"
+   mkdir -p "$PLUGIN_DIR"
+   # copy the contents of the zip (FmhyPlugin.dll, HtmlAgilityPack.dll,
+   # FmhyPlugin.deps.json, meta.json, optionally FmhyPlugin.pdb) into $PLUGIN_DIR
+   chmod -R u+rwX,go+rX "$PLUGIN_DIR"
+   ```
 
-```bash
-# Clone the repository
-git clone https://github.com/your-repo/fmhy-jellyfin-plugin.git
-cd fmhy-jellyfin-plugin/FmhyPlugin
+   The folder layout must be:
 
-# Build
-dotnet build -c Release
+   ```text
+   ~/.local/share/jellyfin/plugins/FmhyPlugin/
+   ├── FmhyPlugin.dll
+   ├── HtmlAgilityPack.dll
+   ├── FmhyPlugin.deps.json
+   ├── meta.json
+   └── FmhyPlugin.pdb   (optional)
+   ```
 
-# Output: bin/Release/net8.0/FmhyPlugin.dll
-```
+   Jellyfin only discovers plugin **subdirectories**; do not place the DLLs directly in `~/.local/share/jellyfin/plugins/`. Remove any stale loose files from that directory.
 
-## Plugin Structure
+3. Restart Jellyfin.
+4. Confirm **Dashboard → Plugins → FMHY Free Movies** shows **Active**, version `1.0.1.0`.
 
-```
-FmhyPlugin/
-├── Controllers/
-│   └── FmhyController.cs      # API endpoints
-├── Configuration/
-│   └── FmhyPluginConfiguration.cs  # Plugin settings
-├── Models/
-│   └── MovieItem.cs           # Data models
-├── Services/
-│   └── FmhySourceService.cs   # Source management & scraping
-├── Web/
-│   ├── configuration.html     # Admin configuration page
-│   └── browse.html            # User browse page
-├── FmhyPlugin.cs              # Main plugin class
-├── FmhyPlugin.csproj          # Project file
-└── plugin.json                # Plugin manifest
-```
+### Where to find the pages
 
-## API Endpoints
+- Configuration: `/web/ConfigurationPage?name=fmhy_configuration`
+- Browse: `/web/ConfigurationPage?name=fmhy_browse`
+
+In Jellyfin 12's React web client, plugin main-menu entries are not a first-class feature, so open the pages directly if they do not appear in the navigation menu.
+
+## Configuration
+
+The configuration page lets you:
+
+- Enable/disable individual sources, with **Enable Recommended** using the curated default subset
+- Adjust request timeout (3–60s), max results per source, cache duration, user agent, and optional HTTP proxy
+- Save settings with **Save Configuration** (persisted via `POST /FmhyPlugin/Configuration`)
+
+If no configuration has been saved, the plugin uses a curated default subset of 20 legal/archive-oriented sources (Tubi, Plex, Pluto, Internet Archive, Library of Congress, etc.) instead of all 458 listed sources.
+
+### API endpoints
 
 | Endpoint | Method | Description |
-|----------|--------|-------------|
+|---|---|---|
 | `/FmhyPlugin/Sources` | GET | All available sources |
-| `/FmhyPlugin/Sources/Enabled` | GET | Enabled sources only |
-| `/FmhyPlugin/Search` | GET | Search movies (query, page, pageSize) |
-| `/FmhyPlugin/Featured` | GET | Featured/trending movies |
-| `/FmhyPlugin/Category/{category}` | GET | Movies by category |
+| `/FmhyPlugin/Sources/Enabled` | GET | Enabled sources |
+| `/FmhyPlugin/Sources/Recommended` | GET | Curated default-enabled source ids |
+| `/FmhyPlugin/Search?query=&page=&pageSize=` | GET | Concurrent bounded search (partial results on timeout) |
+| `/FmhyPlugin/Featured` | GET | Featured items from the first 10 enabled sources |
+| `/FmhyPlugin/Category/{category}` | GET | Items by category |
 | `/FmhyPlugin/Categories` | GET | Available categories |
-| `/FmhyPlugin/StreamLinks/{sourceId}/{movieId}` | GET | Stream links for movie |
-| `/FmhyPlugin/Configuration` | GET/POST | Plugin configuration |
+| `/FmhyPlugin/StreamLinks/{sourceId}/{movieId}` | GET | Constructed stream links for an item |
+| `/FmhyPlugin/Configuration` | GET/POST | Read/update plugin configuration |
 
-## Troubleshooting
+## Building from source
 
-### No movies showing
-1. Check if sources are enabled in configuration
-2. Verify internet connectivity
-3. Check Jellyfin logs for errors
+Requires the **.NET 10 SDK**.
 
-### Streams not playing
-1. Some sources require ad blocker - enable in browser
-2. Try different quality option
-3. Check if source requires VPN (geo-blocked)
-4. Some sources use Cloudflare - may need proxy
+### PC / Linux / CI
 
-### Performance issues
-1. Reduce "Max Results Per Source" in configuration
-2. Increase cache duration
-3. Disable slow sources
+```bash
+dotnet publish FmhyPlugin/FmhyPlugin.csproj -c Release -o dist/FmhyPlugin
+cp FmhyPlugin/meta.json dist/FmhyPlugin/meta.json
+# remove server assemblies/symbols if present
+find dist/FmhyPlugin -maxdepth 1 -type f \( -name 'Jellyfin.*.dll' -o -name '*.pdb' \) -delete
+```
 
-## Contributing
+Or use the scripts:
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+```bash
+./build.sh        # publishes, adds meta.json, zips files at zip root -> dist/FmhyPlugin.zip
+./build.bat       # Windows equivalent
+```
 
-## License
+### Termux (Android ARM64)
 
-MIT License - See LICENSE file for details
+```bash
+pkg install dotnet-sdk-10.0
+./build-termux.sh
+```
+
+`build-termux.sh` sets `DOTNET_GCHeapHardLimit=1C0000000` and builds with `-m:1`. The output is architecture-independent managed IL, so it can also be built on a PC and copied to the phone.
+
+The published folder contains `FmhyPlugin.dll`, `HtmlAgilityPack.dll`, `FmhyPlugin.deps.json`, `meta.json` (and optionally `FmhyPlugin.pdb`), and must not contain `Jellyfin.Controller.dll`, `Jellyfin.Model.dll`, or `Jellyfin.Common.dll`.
+
+## Known limitations
+
+- **No in-Jellyfin playback integration.** Stream links open external watch URLs in a new browser tab; the plugin does not implement a Jellyfin media source provider or in-player streaming.
+- **Endpoints are anonymous.** No `[Authorize]` attributes are applied to the plugin API in this release. Anyone who can reach the Jellyfin server can read/save plugin configuration and call the source endpoints. This is a security TODO for a future pass (add authorization policies and update the plugin pages to send the modern `Authorization: MediaBrowser Token="..."` header).
+- **Scraping is generic and best-effort.** Each source is queried with generic HTML selectors; many sources may return no results, block requests, or require sign-in/geo availability. Search is bounded to ~25 seconds overall and 8 concurrent sources; partial results are flagged in the UI.
+- **Default sources are a curated subset.** Only 20 legal/archive-oriented sources are enabled by default; the rest of the 458-source list can be enabled manually in configuration.
+- Search result links are constructed as `<source>/watch/<movieId>` and are not verified stream manifests.
 
 ## Credits
 
-- [FMHY](https://fmhy.net) for the comprehensive source list
-- [Jellyfin](https://jellyfin.org) for the amazing media server
-- All the streaming sites listed on FMHY
+- [FMHY](https://fmhy.net) for the source directory
+- [Jellyfin](https://jellyfin.org) for the media server
+
+## License
+
+MIT — see [LICENSE](LICENSE).

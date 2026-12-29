@@ -2,6 +2,7 @@
 bin/
 obj/
 output/
+dist/
 *.zip
 
 # IDE

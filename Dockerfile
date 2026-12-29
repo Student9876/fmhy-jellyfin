@@ -1,33 +1,20 @@
 # Build stage
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy everything first (no layer caching issues)
 COPY . .
 
-# Verify csproj content
-RUN cat FmhyPlugin/FmhyPlugin.csproj
+# Publish the plugin assembly and its managed dependencies.
+RUN dotnet publish FmhyPlugin/FmhyPlugin.csproj -c Release -o /app/publish
 
-# Restore with no cache
-RUN dotnet restore FmhyPlugin/FmhyPlugin.csproj --no-cache -v n
+# Add the Jellyfin manifest and keep server-provided assemblies/symbols out of the plugin folder.
+RUN cp FmhyPlugin/meta.json /app/publish/meta.json \
+    && find /app/publish -maxdepth 1 -type f \( -name 'Jellyfin.*.dll' -o -name '*.pdb' \) -delete
 
-# Build and publish the plugin assembly.
-WORKDIR /src/FmhyPlugin
-RUN dotnet publish -c Release -o /app/publish --no-restore -v n
-
-# Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
-WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends libicu-dev && rm -rf /var/lib/apt/lists/*
-
-# Create plugin directory
-RUN mkdir -p /plugins/FmhyPlugin/Web
-
-# Copy published files
-COPY --from=build /app/publish/FmhyPlugin.dll /plugins/FmhyPlugin/
-COPY FmhyPlugin/plugin.json /plugins/FmhyPlugin/
-COPY FmhyPlugin/Web/configuration.html /plugins/FmhyPlugin/Web/
-COPY FmhyPlugin/Web/browse.html /plugins/FmhyPlugin/Web/
+# Runtime stage: carries the ready-to-copy plugin folder.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /plugins/FmhyPlugin
+COPY --from=build /app/publish/ /plugins/FmhyPlugin/
 
 VOLUME ["/plugins"]
 CMD ["echo", "Plugin built at /plugins/FmhyPlugin"]

@@ -1,59 +1,36 @@
 @echo off
-REM Build script for FMHY Free Movies Jellyfin Plugin (Windows)
+REM Build script for FMHY Free Movies Jellyfin 12.4 plugin (Windows)
 
 set PROJECT_DIR=FmhyPlugin
-set OUTPUT_DIR=output
-set PLUGIN_NAME=FmhyPlugin
+set DIST_DIR=dist\FmhyPlugin
+set ZIP_PATH=dist\FmhyPlugin.zip
 
 echo === FMHY Free Movies Plugin Build Script ===
 echo.
 
-REM Clean previous builds
-echo Cleaning previous builds...
-if exist "%OUTPUT_DIR%" rmdir /s /q "%OUTPUT_DIR%"
-if exist "%PROJECT_DIR%\bin" rmdir /s /q "%PROJECT_DIR%\bin"
-if exist "%PROJECT_DIR%\obj" rmdir /s /q "%PROJECT_DIR%\obj"
+if exist dist rmdir /s /q dist
 
-REM Create output directory
-mkdir "%OUTPUT_DIR%"
+echo Publishing plugin...
+dotnet publish "%PROJECT_DIR%\FmhyPlugin.csproj" -c Release -o "%DIST_DIR%"
+if errorlevel 1 exit /b %errorlevel%
 
-REM Restore dependencies
-echo Restoring dependencies...
-cd "%PROJECT_DIR%"
-dotnet restore
+echo Copying meta.json...
+copy /Y "%PROJECT_DIR%\meta.json" "%DIST_DIR%\meta.json" >nul
 
-REM Build release
-echo Building release...
-dotnet build -c Release --no-restore
+REM Keep server-provided assemblies and debug symbols out of the distributable.
+del /Q "%DIST_DIR%\Jellyfin.*.dll" 2>nul
+del /Q "%DIST_DIR%\*.pdb" 2>nul
 
-REM Create plugin package
-echo Creating plugin package...
-cd ..
-mkdir "%OUTPUT_DIR%\%PLUGIN_NAME%"
-
-REM Copy DLL
-copy "%PROJECT_DIR%\bin\Release\net8.0\%PLUGIN_NAME%.dll" "%OUTPUT_DIR%\%PLUGIN_NAME%\"
-
-REM Copy plugin.json
-copy "%PROJECT_DIR%\plugin.json" "%OUTPUT_DIR%\%PLUGIN_NAME%\"
-
-REM Copy web files
-mkdir "%OUTPUT_DIR%\%PLUGIN_NAME%\Web"
-copy "%PROJECT_DIR%\Web\configuration.html" "%OUTPUT_DIR%\%PLUGIN_NAME%\Web\"
-copy "%PROJECT_DIR%\Web\browse.html" "%OUTPUT_DIR%\%PLUGIN_NAME%\Web\"
-
-REM Create zip (requires PowerShell 5+)
-echo Creating zip package...
-cd "%OUTPUT_DIR%"
-powershell -Command "Compress-Archive -Path '%PLUGIN_NAME%' -DestinationPath '%PLUGIN_NAME%.zip' -Force"
-cd ..
+echo Creating zip package (files at zip root)...
+powershell -NoProfile -Command "Compress-Archive -Path '%DIST_DIR%\*' -DestinationPath '%ZIP_PATH%' -Force"
 
 echo.
 echo === Build Complete ===
-echo Plugin package: %OUTPUT_DIR%\%PLUGIN_NAME%.zip
-echo Extracted plugin: %OUTPUT_DIR%\%PLUGIN_NAME%\
+echo Plugin files: %DIST_DIR%
+echo Plugin package: %ZIP_PATH%
 echo.
-echo To install:
-echo 1. Extract %OUTPUT_DIR%\%PLUGIN_NAME%.zip to your Jellyfin plugins directory
-echo 2. Restart Jellyfin
-echo 3. Configure at Dashboard ^> Plugins ^> FMHY Free Movies
+echo Install on Termux:
+echo   mkdir -p ~/.local/share/jellyfin/plugins/FmhyPlugin
+echo   cp %DIST_DIR%/* ~/.local/share/jellyfin/plugins/FmhyPlugin/
+echo   chmod -R u+rwX,go+rX ~/.local/share/jellyfin/plugins/FmhyPlugin
+echo   restart Jellyfin

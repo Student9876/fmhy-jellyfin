@@ -1,0 +1,15 @@
+{
+  "category": "Movies and Shows",
+  "changelog": "Rebuild for Jellyfin 12.4 (.NET 10): fixed DI registration, added meta.json manifest, added POST configuration endpoint, implemented stream-link modal, concurrent bounded search, curated default sources.",
+  "description": "Browse and stream free movies from sources listed on fmhy.net.",
+  "guid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "name": "FMHY Free Movies",
+  "overview": "Stream free movies from sources listed on fmhy.net",
+  "owner": "Gursewak1999",
+  "targetAbi": "12.4.0.0",
+  "timestamp": "2026-12-30T00:00:00.0000000Z",
+  "version": "1.0.1.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": ["FmhyPlugin.dll", "HtmlAgilityPack.dll"]
+}

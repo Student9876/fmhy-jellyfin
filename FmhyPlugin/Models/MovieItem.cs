@@ -39,6 +39,7 @@ namespace FmhyPlugin.Models
         public string Quality { get; set; }
         public string Format { get; set; }
         public string Language { get; set; }
+        public string Provider { get; set; }
         public bool IsDirectPlay { get; set; }
     }
 

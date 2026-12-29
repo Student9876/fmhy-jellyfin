@@ -12,14 +12,14 @@ namespace FmhyPlugin.Services.Adapters
     /// <summary>
     /// Wikimedia Commons video adapter backed by the MediaWiki API.
     /// </summary>
-    public class WikimediaCommonsAdapter : IContentSourceAdapter
+    public class WikimediaCommonsAdapter : IMovieSourceAdapter
     {
         private const string ApiEndpoint = "https://commons.wikimedia.org/w/api.php";
         private const string CommonsFilePrefix = "https://commons.wikimedia.org/wiki/";
 
-        private readonly ILogger _logger;
+        private readonly ILogger<WikimediaCommonsAdapter> _logger;
 
-        public WikimediaCommonsAdapter(ILogger logger)
+        public WikimediaCommonsAdapter(ILogger<WikimediaCommonsAdapter> logger)
         {
             _logger = logger;
         }
@@ -28,18 +28,18 @@ namespace FmhyPlugin.Services.Adapters
 
         public Task<List<MovieItem>> GetFeaturedAsync(ContentAdapterContext context, CancellationToken cancellationToken)
         {
-            return FetchAsync(context, "filetype:video", cancellationToken);
+            return FetchAsync(context, "filetype:video", 1, cancellationToken);
         }
 
-        public Task<List<MovieItem>> SearchAsync(ContentAdapterContext context, string query, CancellationToken cancellationToken)
+        public Task<List<MovieItem>> SearchAsync(string query, int page, ContentAdapterContext context, CancellationToken cancellationToken)
         {
             var search = "filetype:video " + (query ?? string.Empty).Trim();
-            return FetchAsync(context, search, cancellationToken);
+            return FetchAsync(context, search, Math.Max(1, page), cancellationToken);
         }
 
         public async Task<List<StreamLink>> GetStreamLinksAsync(
-            ContentAdapterContext context,
             string movieId,
+            ContentAdapterContext context,
             CancellationToken cancellationToken)
         {
             var links = new List<StreamLink>();
@@ -89,6 +89,7 @@ namespace FmhyPlugin.Services.Adapters
                                 Quality = "File page",
                                 Format = "html",
                                 Language = "en",
+                                Provider = "Wikimedia Commons",
                                 IsDirectPlay = false
                             });
                         }
@@ -104,6 +105,7 @@ namespace FmhyPlugin.Services.Adapters
                                 Quality = "Original",
                                 Format = string.IsNullOrWhiteSpace(format) ? "video" : format,
                                 Language = "en",
+                                Provider = "Wikimedia Commons",
                                 IsDirectPlay = true
                             });
                             addedDirect = true;
@@ -126,6 +128,7 @@ namespace FmhyPlugin.Services.Adapters
                     Quality = "File page",
                     Format = "html",
                     Language = "en",
+                    Provider = "Wikimedia Commons",
                     IsDirectPlay = false
                 });
             }
@@ -136,12 +139,15 @@ namespace FmhyPlugin.Services.Adapters
         private async Task<List<MovieItem>> FetchAsync(
             ContentAdapterContext context,
             string search,
+            int page,
             CancellationToken cancellationToken)
         {
             var movies = new List<MovieItem>();
             var limit = Math.Clamp(context.MaxResults, 1, 50);
+            var offset = (int)Math.Min((long)Math.Max(0, page - 1) * limit, 10000);
             var url = $"{ApiEndpoint}?action=query&generator=search&gsrsearch={Uri.EscapeDataString(search)}"
-                + $"&gsrnamespace=6&gsrlimit={limit}&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=300&format=json&origin=*";
+                + $"&gsrnamespace=6&gsrlimit={limit}&gsroffset={offset}"
+                + "&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=300&format=json&origin=*";
 
             using var doc = await AdapterHelpers.GetJsonAsync(
                 context.HttpClient,
@@ -158,9 +164,9 @@ namespace FmhyPlugin.Services.Adapters
                 return movies;
             }
 
-            foreach (var page in pages.EnumerateObject())
+            foreach (var pageEntry in pages.EnumerateObject())
             {
-                var pageElement = page.Value;
+                var pageElement = pageEntry.Value;
                 var pageTitle = AdapterHelpers.GetString(pageElement, "title");
                 if (string.IsNullOrWhiteSpace(pageTitle))
                 {

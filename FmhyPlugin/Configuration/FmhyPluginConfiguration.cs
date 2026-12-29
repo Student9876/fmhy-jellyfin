@@ -82,6 +82,26 @@ namespace FmhyPlugin.Configuration
         /// Gets or sets whether to include documentaries.
         /// </summary>
         public bool IncludeDocumentaries { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets whether the optional external CinePro/OMSS backend is enabled.
+        /// </summary>
+        public bool CineProEnabled { get; set; } = false;
+
+        /// <summary>
+        /// Gets or sets the base URL of the external CinePro/OMSS backend.
+        /// </summary>
+        public string CineProBaseUrl { get; set; } = "http://127.0.0.1:3000";
+
+        /// <summary>
+        /// Gets or sets an optional bearer token for a CinePro instance behind an authenticated proxy.
+        /// </summary>
+        public string CineProApiKey { get; set; } = "";
+
+        /// <summary>
+        /// Gets or sets the TMDB API key used for title search/trending because OMSS only resolves by TMDB id.
+        /// </summary>
+        public string TmdbApiKey { get; set; } = "";
     }
 
     /// <summary>

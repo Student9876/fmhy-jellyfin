@@ -12,7 +12,7 @@ namespace FmhyPlugin.Services.Adapters
     /// <summary>
     /// Internet Archive adapter backed by the advancedsearch and metadata JSON APIs.
     /// </summary>
-    public class ArchiveOrgAdapter : IContentSourceAdapter
+    public class ArchiveOrgAdapter : IMovieSourceAdapter
     {
         private const string SearchEndpoint = "https://archive.org/advancedsearch.php";
         private const string MetadataEndpoint = "https://archive.org/metadata/";
@@ -21,9 +21,9 @@ namespace FmhyPlugin.Services.Adapters
         private const string DownloadEndpoint = "https://archive.org/download/";
         private const string CollectionQuery = "collection:moviesandfilms AND mediatype:movies";
 
-        private readonly ILogger _logger;
+        private readonly ILogger<ArchiveOrgAdapter> _logger;
 
-        public ArchiveOrgAdapter(ILogger logger)
+        public ArchiveOrgAdapter(ILogger<ArchiveOrgAdapter> logger)
         {
             _logger = logger;
         }
@@ -32,19 +32,19 @@ namespace FmhyPlugin.Services.Adapters
 
         public Task<List<MovieItem>> GetFeaturedAsync(ContentAdapterContext context, CancellationToken cancellationToken)
         {
-            return QueryAsync(context, CollectionQuery, cancellationToken);
+            return QueryAsync(context, CollectionQuery, 1, cancellationToken);
         }
 
-        public Task<List<MovieItem>> SearchAsync(ContentAdapterContext context, string query, CancellationToken cancellationToken)
+        public Task<List<MovieItem>> SearchAsync(string query, int page, ContentAdapterContext context, CancellationToken cancellationToken)
         {
             var safeQuery = (query ?? string.Empty).Replace("\"", " ").Trim();
             var luceneQuery = $"{CollectionQuery} AND (title:(\"{safeQuery}\") OR description:(\"{safeQuery}\"))";
-            return QueryAsync(context, luceneQuery, cancellationToken);
+            return QueryAsync(context, luceneQuery, Math.Max(1, page), cancellationToken);
         }
 
         public async Task<List<StreamLink>> GetStreamLinksAsync(
-            ContentAdapterContext context,
             string movieId,
+            ContentAdapterContext context,
             CancellationToken cancellationToken)
         {
             var links = new List<StreamLink>();
@@ -62,6 +62,7 @@ namespace FmhyPlugin.Services.Adapters
                 Quality = "Details page",
                 Format = "html",
                 Language = "en",
+                Provider = "Internet Archive",
                 IsDirectPlay = false
             });
 
@@ -106,6 +107,7 @@ namespace FmhyPlugin.Services.Adapters
                         Quality = string.IsNullOrWhiteSpace(candidate.Format) ? "Direct" : candidate.Format,
                         Format = string.IsNullOrWhiteSpace(extension) ? "video" : extension.ToLowerInvariant(),
                         Language = "en",
+                        Provider = "Internet Archive",
                         IsDirectPlay = true
                     });
                 }
@@ -121,13 +123,14 @@ namespace FmhyPlugin.Services.Adapters
         private async Task<List<MovieItem>> QueryAsync(
             ContentAdapterContext context,
             string luceneQuery,
+            int page,
             CancellationToken cancellationToken)
         {
             var movies = new List<MovieItem>();
             var rows = Math.Clamp(context.MaxResults, 1, 50);
             var url = $"{SearchEndpoint}?q={Uri.EscapeDataString(luceneQuery)}"
                 + "&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description"
-                + $"&rows={rows}&page=1&output=json";
+                + $"&rows={rows}&page={page}&output=json";
 
             using var doc = await AdapterHelpers.GetJsonAsync(
                 context.HttpClient,

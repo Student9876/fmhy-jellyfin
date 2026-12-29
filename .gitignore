@@ -29,3 +29,6 @@ TestResults/
 # User-specific
 *.user
 *.suo
+# Python
+__pycache__/
+*.pyc

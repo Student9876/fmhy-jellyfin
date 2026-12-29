@@ -1,6 +1,6 @@
 {
   "category": "Movies and Shows",
-  "changelog": "Rebuild for Jellyfin 12.4 (.NET 10): fixed DI registration, added meta.json manifest, added POST configuration endpoint, implemented stream-link modal, concurrent bounded search, curated default sources.",
+  "changelog": "Jellyfin 12.4 rebuild plus multi-source adapter framework: Internet Archive, Wikimedia Commons, NASA, optional CinePro/OMSS integration with provider labels, directory-only links for non-adapted sources.",
   "description": "Browse and stream free movies from sources listed on fmhy.net.",
   "guid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "name": "FMHY Free Movies",

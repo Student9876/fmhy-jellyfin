@@ -28,6 +28,13 @@
         .movie-card { background: #232323; border-radius: 8px; overflow: hidden; transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; }
         .movie-card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
         .movie-poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: #333; }
+        .movie-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .movie-poster.no-image-placeholder { display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
+        .directory-card { display: block; text-decoration: none; color: #fff; background: #232323; border: 1px solid #333; border-radius: 8px; padding: 16px; transition: transform 0.2s, border-color 0.2s; }
+        .directory-card:hover { transform: translateY(-3px); border-color: #00d8a3; }
+        .directory-title { font-weight: 600; color: #00d8a3; margin-bottom: 6px; }
+        .directory-desc { font-size: 12px; color: #aaa; line-height: 1.4; }
+        .directory-open { margin-top: 10px; font-size: 12px; font-weight: 600; color: #00d8a3; }
         .movie-info { padding: 12px; }
         .movie-title { font-weight: 600; font-size: 14px; margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .movie-meta { display: flex; gap: 10px; font-size: 12px; color: #aaa; }
@@ -212,13 +219,53 @@
             pagination.innerHTML = '';
             
             try {
-                const response = await fetch(`/FmhyPlugin/Category/${categoryId}`);
-                const movies = await response.json();
-                renderMovies(movies, grid);
+                const [moviesResponse, linksResponse] = await Promise.all([
+                    fetch(`/FmhyPlugin/Category/${encodeURIComponent(categoryId)}`),
+                    fetch(`/FmhyPlugin/SourceLinks?category=${encodeURIComponent(categoryId)}`)
+                ]);
+                const movies = moviesResponse.ok ? await moviesResponse.json() : [];
+                const links = linksResponse.ok ? await linksResponse.json() : [];
+                renderCategoryContent(Array.isArray(movies) ? movies : [], Array.isArray(links) ? links : [], grid);
             } catch (error) {
                 grid.innerHTML = '<div class="no-results">Failed to load movies</div>';
                 console.error('Failed to load category:', error);
             }
+        }
+
+        function renderCategoryContent(movies, links, grid) {
+            grid.innerHTML = '';
+            if (movies.length === 0 && links.length === 0) {
+                grid.innerHTML = '<div class="no-results">No items found</div>';
+                return;
+            }
+
+            movies.forEach(movie => grid.appendChild(createMovieCard(movie)));
+            links.forEach(link => grid.appendChild(createDirectoryCard(link)));
+        }
+
+        function createDirectoryCard(link) {
+            const card = document.createElement('a');
+            card.className = 'directory-card';
+            card.href = link.Url || '#';
+            card.target = '_blank';
+            card.rel = 'noopener';
+
+            const title = document.createElement('div');
+            title.className = 'directory-title';
+            title.textContent = link.Name || link.SourceId || 'Source';
+
+            const description = document.createElement('div');
+            description.className = 'directory-desc';
+            description.textContent = link.Description || '';
+
+            const open = document.createElement('div');
+            open.className = 'directory-open';
+            open.textContent = 'Open external site \u2197';
+
+            card.appendChild(title);
+            card.appendChild(description);
+            card.appendChild(open);
+            return card;
         }
         
         async function searchMovies(query, page = 1) {
@@ -248,7 +295,7 @@
                 if (!response.ok) throw new Error('Search request failed with status ' + response.status);
                 const result = await response.json();
                 renderMovies(result.Movies, grid);
-                renderPagination(result.Page, result.TotalPages, pagination, () => searchMovies(query));
+                renderPagination(result.Page, result.TotalPages, pagination, (targetPage) => searchMovies(query, targetPage));
                 if (result.PartialResults || result.TimedOut) {
                     notice.textContent = result.TimedOut
                         ? 'Some sources timed out; showing partial results.'
@@ -262,45 +309,100 @@
         }
         
         function renderMovies(movies, container) {
+            container.innerHTML = '';
             if (!movies || movies.length === 0) {
                 container.innerHTML = '<div class="no-results">No movies found</div>';
                 return;
             }
-            
-            container.innerHTML = movies.map(movie => `
-                <div class="movie-card" onclick="showMovieModal('${movie.SourceId || ''}', '${movie.Id}')">
-                    <img class="movie-poster" src="${movie.PosterUrl || 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 300%22><rect fill=%22%23333%22 width=%22200%22 height=%22300%22/><text fill=%22%23666%22 font-size=%2214%22 x=%2250%%22 y=%2250%%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22>No Image</text></svg>'}" alt="${movie.Title}">
-                    <div class="movie-info">
-                        <div class="movie-title">${movie.Title}</div>
-                        <div class="movie-meta">
-                            <span class="movie-source">${movie.SourceName}</span>
-                            <span class="movie-quality">${movie.Quality}</span>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
+
+            movies.forEach(movie => container.appendChild(createMovieCard(movie)));
+        }
+
+        function createPosterElement(movie) {
+            const poster = document.createElement('div');
+            poster.className = 'movie-poster';
+
+            if (movie.PosterUrl) {
+                const img = document.createElement('img');
+                img.src = movie.PosterUrl;
+                img.alt = '';
+                img.loading = 'lazy';
+                img.addEventListener('error', () => {
+                    poster.classList.add('no-image-placeholder');
+                    poster.textContent = 'No Image';
+                });
+                poster.appendChild(img);
+            } else {
+                poster.classList.add('no-image-placeholder');
+                poster.textContent = 'No Image';
+            }
+
+            return poster;
+        }
+
+        function createMovieCard(movie) {
+            const card = document.createElement('div');
+            card.className = 'movie-card';
+            card.addEventListener('click', () => showMovieModal(movie.SourceId, movie.Id));
+
+            card.appendChild(createPosterElement(movie));
+
+            const info = document.createElement('div');
+            info.className = 'movie-info';
+
+            const title = document.createElement('div');
+            title.className = 'movie-title';
+            title.textContent = movie.Title || '';
+            title.title = movie.Title || '';
+
+            const meta = document.createElement('div');
+            meta.className = 'movie-meta';
+
+            const source = document.createElement('span');
+            source.className = 'movie-source';
+            source.textContent = movie.SourceName || '';
+
+            const quality = document.createElement('span');
+            quality.className = 'movie-quality';
+            quality.textContent = movie.Quality || '';
+
+            meta.appendChild(source);
+            meta.appendChild(quality);
+            info.appendChild(title);
+            info.appendChild(meta);
+            card.appendChild(info);
+            return card;
         }
         
         function renderPagination(currentPage, totalPages, container, onPageChange) {
+            container.innerHTML = '';
             if (totalPages <= 1) return;
-            
-            let html = '';
+
+            const addButton = (label, targetPage, active, disabled) => {
+                const btn = document.createElement('button');
+                btn.className = 'page-btn' + (active ? ' active' : '');
+                btn.textContent = label;
+                btn.disabled = !!disabled;
+                if (!disabled) {
+                    btn.addEventListener('click', () => onPageChange(targetPage));
+                }
+                container.appendChild(btn);
+            };
+
             if (currentPage > 1) {
-                html += `<button class="page-btn" onclick="${onPageChange.name}(${currentPage - 1})">Previous</button>`;
+                addButton('Previous', currentPage - 1, false, false);
             }
-            
+
             const start = Math.max(1, currentPage - 2);
             const end = Math.min(totalPages, currentPage + 2);
-            
+
             for (let i = start; i <= end; i++) {
-                html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="${onPageChange.name}(${i})">${i}</button>`;
+                addButton(String(i), i, i === currentPage, false);
             }
-            
+
             if (currentPage < totalPages) {
-                html += `<button class="page-btn" onclick="${onPageChange.name}(${currentPage + 1})">Next</button>`;
+                addButton('Next', currentPage + 1, false, false);
             }
-            
-            container.innerHTML = html;
         }
         
         function qualityClass(quality) {
@@ -318,7 +420,9 @@
             const metaContainer = document.getElementById('modalMeta');
             modal.classList.add('active');
             document.getElementById('modalTitle').textContent = 'Stream links';
-            document.getElementById('modalPoster').src = '';
+            const modalPoster = document.getElementById('modalPoster');
+            modalPoster.style.display = 'none';
+            modalPoster.removeAttribute('src');
             document.getElementById('modalOverview').textContent = 'External stream links for this result.';
             metaContainer.innerHTML = '';
             linksContainer.innerHTML = '<div class="loading">Loading stream links...</div>';

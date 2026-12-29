@@ -36,6 +36,7 @@
         
         .loading { text-align: center; padding: 40px; color: #aaa; }
         .no-results { text-align: center; padding: 40px; color: #666; }
+        .notice { margin-bottom: 15px; padding: 10px 14px; background: #3a2f12; border: 1px solid #8a6d1f; color: #ffd76a; border-radius: 6px; font-size: 13px; }
         
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000; justify-content: center; align-items: center; }
         .modal.active { display: flex; }
@@ -54,10 +55,10 @@
         .stream-link { display: flex; justify-content: space-between; align-items: center; padding: 15px; background: #1a1a1a; border-radius: 8px; border: 1px solid #333; }
         .stream-link-info { display: flex; gap: 15px; align-items: center; }
         .stream-quality { padding: 4px 12px; border-radius: 4px; font-weight: 600; font-size: 12px; }
-        .stream-quality.4k { background: #e74c3c; }
-        .stream-quality.1080p { background: #3498db; }
-        .stream-quality.720p { background: #2ecc71; }
-        .stream-quality.480p { background: #f39c12; }
+        .stream-quality.4k, .stream-quality.q-4k { background: #e74c3c; }
+        .stream-quality.1080p, .stream-quality.q-1080p { background: #3498db; }
+        .stream-quality.720p, .stream-quality.q-720p { background: #2ecc71; }
+        .stream-quality.480p, .stream-quality.q-480p { background: #f39c12; }
         .stream-format { font-size: 12px; color: #aaa; }
         .stream-language { font-size: 12px; color: #aaa; }
         .stream-btn { padding: 10px 20px; background: #00d8a3; color: #1a1a1a; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; }
@@ -107,6 +108,7 @@
             <div class="section-header">
                 <h2 class="section-title" id="searchTitle">Search Results</h2>
             </div>
+            <div class="notice" id="searchNotice" style="display: none;"></div>
             <div class="movie-grid" id="searchGrid"></div>
             <div class="pagination" id="searchPagination"></div>
         </div>
@@ -235,14 +237,24 @@
             
             const grid = document.getElementById('searchGrid');
             const pagination = document.getElementById('searchPagination');
+            const notice = document.getElementById('searchNotice');
+            notice.style.display = 'none';
+            notice.textContent = '';
             grid.innerHTML = '<div class="loading">Searching...</div>';
             pagination.innerHTML = '';
             
             try {
                 const response = await fetch(`/FmhyPlugin/Search?query=${encodeURIComponent(query)}&page=${page}&pageSize=20`);
+                if (!response.ok) throw new Error('Search request failed with status ' + response.status);
                 const result = await response.json();
                 renderMovies(result.Movies, grid);
                 renderPagination(result.Page, result.TotalPages, pagination, () => searchMovies(query));
+                if (result.PartialResults || result.TimedOut) {
+                    notice.textContent = result.TimedOut
+                        ? 'Some sources timed out; showing partial results.'
+                        : 'Some sources failed or timed out; results may be partial.';
+                    notice.style.display = 'block';
+                }
             } catch (error) {
                 grid.innerHTML = '<div class="no-results">Search failed</div>';
                 console.error('Search failed:', error);
@@ -256,7 +268,7 @@
             }
             
             container.innerHTML = movies.map(movie => `
-                <div class="movie-card" onclick="showMovieModal('${movie.Id}')">
+                <div class="movie-card" onclick="showMovieModal('${movie.SourceId || ''}', '${movie.Id}')">
                     <img class="movie-poster" src="${movie.PosterUrl || 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 300%22><rect fill=%22%23333%22 width=%22200%22 height=%22300%22/><text fill=%22%23666%22 font-size=%2214%22 x=%2250%%22 y=%2250%%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22>No Image</text></svg>'}" alt="${movie.Title}">
                     <div class="movie-info">
                         <div class="movie-title">${movie.Title}</div>
@@ -291,18 +303,103 @@
             container.innerHTML = html;
         }
         
-        async function showMovieModal(movieId) {
-            // Find movie from currently loaded data
+        function qualityClass(quality) {
+            const value = String(quality || '').toLowerCase();
+            if (value === '4k') return 'q-4k';
+            if (value === '1080p') return 'q-1080p';
+            if (value === '720p') return 'q-720p';
+            if (value === '480p') return 'q-480p';
+            return '';
+        }
+
+        async function showMovieModal(sourceId, movieId) {
             const modal = document.getElementById('movieModal');
-            document.getElementById('modalTitle').textContent = 'Loading...';
-            document.getElementById('modalPoster').src = '';
-            document.getElementById('modalOverview').textContent = '';
-            document.getElementById('modalMeta').innerHTML = '';
-            document.getElementById('streamLinks').innerHTML = '<div class="loading">Loading stream links...</div>';
+            const linksContainer = document.getElementById('streamLinks');
+            const metaContainer = document.getElementById('modalMeta');
             modal.classList.add('active');
-            
-            // We need to find the movie data - for now we'll fetch stream links directly
-            // In a real implementation, we'd cache the movie data
+            document.getElementById('modalTitle').textContent = 'Stream links';
+            document.getElementById('modalPoster').src = '';
+            document.getElementById('modalOverview').textContent = 'External stream links for this result.';
+            metaContainer.innerHTML = '';
+            linksContainer.innerHTML = '<div class="loading">Loading stream links...</div>';
+
+            try {
+                const response = await fetch('/FmhyPlugin/StreamLinks/' + encodeURIComponent(sourceId || '') + '/' + encodeURIComponent(movieId || ''));
+                if (!response.ok) throw new Error('Request failed with status ' + response.status);
+                const links = await response.json();
+                if (!Array.isArray(links) || links.length === 0) {
+                    linksContainer.innerHTML = '<div class="no-results">No stream links available for this item.</div>';
+                    return;
+                }
+
+                metaContainer.innerHTML = '';
+                const sourceBadge = document.createElement('span');
+                sourceBadge.textContent = 'Source: ' + (sourceId || 'unknown');
+                metaContainer.appendChild(sourceBadge);
+
+                linksContainer.innerHTML = '';
+                links.forEach(link => {
+                    const row = document.createElement('div');
+                    row.className = 'stream-link';
+
+                    const info = document.createElement('div');
+                    info.className = 'stream-link-info';
+
+                    const quality = document.createElement('span');
+                    quality.className = ('stream-quality ' + qualityClass(link.Quality)).trim();
+                    quality.textContent = link.Quality || 'Unknown';
+
+                    const format = document.createElement('span');
+                    format.className = 'stream-format';
+                    format.textContent = link.Format || '';
+
+                    const language = document.createElement('span');
+                    language.className = 'stream-language';
+                    language.textContent = link.Language || '';
+
+                    info.appendChild(quality);
+                    info.appendChild(format);
+                    info.appendChild(language);
+
+                    const actions = document.createElement('div');
+                    actions.style.display = 'flex';
+                    actions.style.gap = '10px';
+                    actions.style.alignItems = 'center';
+
+                    const anchor = document.createElement('a');
+                    anchor.className = 'stream-btn';
+                    anchor.href = link.Url || '#';
+                    anchor.target = '_blank';
+                    anchor.rel = 'noopener';
+                    anchor.textContent = 'Open link';
+                    anchor.style.textDecoration = 'none';
+                    anchor.style.display = 'inline-block';
+
+                    const copyButton = document.createElement('button');
+                    copyButton.type = 'button';
+                    copyButton.className = 'btn btn-secondary';
+                    copyButton.textContent = 'Copy link';
+                    copyButton.addEventListener('click', async () => {
+                        try {
+                            await navigator.clipboard.writeText(link.Url || '');
+                            copyButton.textContent = 'Copied';
+                            setTimeout(() => { copyButton.textContent = 'Copy link'; }, 1500);
+                        } catch (error) {
+                            copyButton.textContent = 'Copy failed';
+                            console.error('Copy failed:', error);
+                        }
+                    });
+
+                    actions.appendChild(anchor);
+                    actions.appendChild(copyButton);
+                    row.appendChild(info);
+                    row.appendChild(actions);
+                    linksContainer.appendChild(row);
+                });
+            } catch (error) {
+                linksContainer.innerHTML = '<div class="no-results">Failed to load stream links.</div>';
+                console.error('Failed to load stream links:', error);
+            }
         }
         
         function closeModal() {

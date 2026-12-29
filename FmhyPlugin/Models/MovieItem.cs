@@ -51,6 +51,8 @@ namespace FmhyPlugin.Models
         public int TotalResults { get; set; }
         public int Page { get; set; }
         public int TotalPages { get; set; }
+        public bool PartialResults { get; set; }
+        public bool TimedOut { get; set; }
     }
 
     /// <summary>

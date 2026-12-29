@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using MediaBrowser.Model.Plugins;
 
 namespace FmhyPlugin.Configuration
@@ -11,7 +13,9 @@ namespace FmhyPlugin.Configuration
     {
         /// <summary>
         /// Gets or sets the list of enabled streaming sources.
+        /// Accepts either full StreamingSource objects or bare source-id strings in JSON.
         /// </summary>
+        [JsonConverter(typeof(StreamingSourceListConverter))]
         public List<StreamingSource> EnabledSources { get; set; } = new List<StreamingSource>();
 
         /// <summary>
@@ -27,7 +31,7 @@ namespace FmhyPlugin.Configuration
         /// <summary>
         /// Gets or sets the maximum number of results per source.
         /// </summary>
-        public int MaxResultsPerSource { get; set; } = 50;
+        public int MaxResultsPerSource { get; set; } = 10;
 
         /// <summary>
         /// Gets or sets whether to enable auto-play next episode.
@@ -47,7 +51,7 @@ namespace FmhyPlugin.Configuration
         /// <summary>
         /// Gets or sets the request timeout in seconds.
         /// </summary>
-        public int RequestTimeoutSeconds { get; set; } = 30;
+        public int RequestTimeoutSeconds { get; set; } = 10;
 
         /// <summary>
         /// Gets or sets whether to use a proxy for streaming.
@@ -95,5 +99,62 @@ namespace FmhyPlugin.Configuration
         public bool RequiresAdblock { get; set; }
         public bool HasAutoNext { get; set; }
         public string Language { get; set; } = "en";
+    }
+
+    /// <summary>
+    /// JSON converter for EnabledSources that accepts either full StreamingSource objects
+    /// (as posted by the configuration page) or bare source-id strings (for simple API clients).
+    /// </summary>
+    public class StreamingSourceListConverter : JsonConverter<List<StreamingSource>>
+    {
+        public override List<StreamingSource> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var list = new List<StreamingSource>();
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return list;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                throw new JsonException("EnabledSources must be an array.");
+            }
+
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndArray)
+                {
+                    return list;
+                }
+
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    var id = reader.GetString();
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        list.Add(new StreamingSource { Id = id!, Name = id!, IsEnabled = true });
+                    }
+                }
+                else if (reader.TokenType == JsonTokenType.StartObject)
+                {
+                    var source = JsonSerializer.Deserialize<StreamingSource>(ref reader, options);
+                    if (source != null)
+                    {
+                        list.Add(source);
+                    }
+                }
+                else
+                {
+                    throw new JsonException("EnabledSources entries must be objects or strings.");
+                }
+            }
+
+            throw new JsonException("Unexpected end of EnabledSources array.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<StreamingSource> value, JsonSerializerOptions options)
+        {
+            JsonSerializer.Serialize(writer, value, options);
+        }
     }
 }

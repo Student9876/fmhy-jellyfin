@@ -51,6 +51,26 @@ namespace FmhyPlugin.Controllers
         }
 
         /// <summary>
+        /// Gets directory-only source links (optionally filtered by category).
+        /// These open the external site instead of returning movie cards.
+        /// </summary>
+        [HttpGet("SourceLinks")]
+        public ActionResult<List<SourceLinkInfo>> GetSourceLinks(string? category = null)
+        {
+            return Ok(_sourceService.GetDirectoryLinks(category));
+        }
+
+        /// <summary>
+        /// Gets the external link details for a single source.
+        /// </summary>
+        [HttpGet("SourceLinks/{sourceId}")]
+        public ActionResult<SourceLinkInfo> GetSourceLink(string sourceId)
+        {
+            var link = _sourceService.GetSourceLink(sourceId);
+            return link == null ? NotFound() : Ok(link);
+        }
+
+        /// <summary>
         /// Searches for movies across all enabled sources.
         /// </summary>
         [HttpGet("Search")]

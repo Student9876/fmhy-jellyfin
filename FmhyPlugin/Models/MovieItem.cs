@@ -56,6 +56,20 @@ namespace FmhyPlugin.Models
     }
 
     /// <summary>
+    /// Represents an external directory link for a source that is not adapted for in-app content.
+    /// </summary>
+    public class SourceLinkInfo
+    {
+        public string SourceId { get; set; }
+        public string Name { get; set; }
+        public string Url { get; set; }
+        public string Description { get; set; }
+        public string Category { get; set; }
+        public string Quality { get; set; }
+        public bool IsAdapter { get; set; }
+    }
+
+    /// <summary>
     /// Represents a category/genre from FMHY sources.
     /// </summary>
     public class CategoryItem

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FmhyPlugin.Configuration;
 using FmhyPlugin.Models;
-using HtmlAgilityPack;
+using FmhyPlugin.Services.Adapters;
 using MediaBrowser.Controller.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +16,7 @@ namespace FmhyPlugin.Services
 {
     /// <summary>
     /// Service for fetching and managing content from FMHY streaming sources.
+    /// Only API-backed adapters return content; all other sources are directory links.
     /// </summary>
     public class FmhySourceService
     {
@@ -36,11 +37,11 @@ namespace FmhyPlugin.Services
             "kanopy",
             "hoopla",
             "filmzie",
-            "byutv",
             "arte",
             "youtube",
             "vimeo",
             "archive",
+            "wikimedia",
             "wikiflix",
             "publicdomain",
             "prelinger",
@@ -51,6 +52,7 @@ namespace FmhyPlugin.Services
         private readonly ILogger<FmhySourceService> _logger;
         private readonly object _httpClientLock = new object();
         private readonly ConcurrentDictionary<string, (DateTime Expiry, object Value)> _cache;
+        private readonly Dictionary<string, IContentSourceAdapter> _adapters;
         private HttpClient _httpClient;
         private string _httpClientProxyKey = string.Empty;
 
@@ -536,6 +538,11 @@ namespace FmhyPlugin.Services
             _logger = logger;
             _cache = new ConcurrentDictionary<string, (DateTime Expiry, object Value)>();
             _httpClient = CreateHttpClient(false, string.Empty);
+            _adapters = new Dictionary<string, IContentSourceAdapter>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["archive"] = new ArchiveOrgAdapter(logger),
+                ["wikimedia"] = new WikimediaCommonsAdapter(logger)
+            };
         }
 
         /// <summary>
@@ -573,7 +580,44 @@ namespace FmhyPlugin.Services
         }
 
         /// <summary>
-        /// Searches for movies across all enabled sources concurrently with a global deadline.
+        /// Gets directory links for enabled sources that have no content adapter.
+        /// </summary>
+        public List<SourceLinkInfo> GetDirectoryLinks(string? category = null)
+        {
+            return GetEnabledSources()
+                .Where(s => !_adapters.ContainsKey(s.Id))
+                .Where(s => string.IsNullOrWhiteSpace(category)
+                    || string.Equals(s.Category, category.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(ToSourceLink)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the external link details for a single source.
+        /// </summary>
+        public SourceLinkInfo? GetSourceLink(string sourceId)
+        {
+            if (string.IsNullOrWhiteSpace(sourceId))
+            {
+                return null;
+            }
+
+            var source = DefaultSources.FirstOrDefault(s =>
+                string.Equals(s.Id, sourceId.Trim(), StringComparison.OrdinalIgnoreCase));
+            return source == null ? null : ToSourceLink(source);
+        }
+
+        /// <summary>
+        /// Gets whether a source has a real content adapter.
+        /// </summary>
+        public bool IsAdapterSource(string sourceId)
+        {
+            return !string.IsNullOrWhiteSpace(sourceId) && _adapters.ContainsKey(sourceId.Trim());
+        }
+
+        /// <summary>
+        /// Searches for movies across enabled adapter sources concurrently with a global deadline.
+        /// Directory-only sources are never scraped.
         /// </summary>
         public async Task<SearchResult> SearchMoviesAsync(string query, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default)
         {
@@ -592,7 +636,7 @@ namespace FmhyPlugin.Services
                 return cached;
             }
 
-            var sources = GetEnabledSources();
+            var sources = GetEnabledSources().Where(s => _adapters.ContainsKey(s.Id)).ToList();
             if (sources.Count == 0)
             {
                 return new SearchResult { Page = page };
@@ -608,7 +652,7 @@ namespace FmhyPlugin.Services
             using var semaphore = new SemaphoreSlim(MaxConcurrentSources);
 
             var tasks = sources.Select(source =>
-                SearchSourceSafeAsync(semaphore, httpClient, source, normalizedQuery, maxResults, userAgent, perSourceTimeout, cts.Token)).ToList();
+                SearchAdapterSafeAsync(semaphore, httpClient, _adapters[source.Id], source, normalizedQuery, maxResults, userAgent, perSourceTimeout, cts.Token)).ToList();
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
             var anyFailed = results.Any(r => r.Failed);
@@ -642,7 +686,7 @@ namespace FmhyPlugin.Services
             }
 
             _logger.LogDebug(
-                "Search for {Query} finished: {Total} unique results from {Sources} sources (failed={Failed}, timedOut={TimedOut}).",
+                "Search for {Query} finished: {Total} unique results from {Sources} adapter sources (failed={Failed}, timedOut={TimedOut}).",
                 normalizedQuery,
                 totalResults,
                 sources.Count,
@@ -652,7 +696,7 @@ namespace FmhyPlugin.Services
         }
 
         /// <summary>
-        /// Gets featured/trending movies from the first 10 enabled sources.
+        /// Gets featured movies from enabled adapter sources (up to 10).
         /// </summary>
         public async Task<List<MovieItem>> GetFeaturedMoviesAsync(CancellationToken cancellationToken = default)
         {
@@ -663,13 +707,16 @@ namespace FmhyPlugin.Services
                 return cached;
             }
 
-            var sources = GetEnabledSources().Take(10).ToList();
+            var sources = GetEnabledSources()
+                .Where(s => _adapters.ContainsKey(s.Id))
+                .Take(10)
+                .ToList();
             if (sources.Count == 0)
             {
                 return new List<MovieItem>();
             }
 
-            var movies = await GetFeaturedFromSourcesAsync(sources, cancellationToken).ConfigureAwait(false);
+            var movies = await GetFeaturedFromAdaptersAsync(sources, cancellationToken).ConfigureAwait(false);
             if (!cancellationToken.IsCancellationRequested)
             {
                 SetCache(cacheKey, movies, GetCacheDuration(config));
@@ -679,7 +726,8 @@ namespace FmhyPlugin.Services
         }
 
         /// <summary>
-        /// Gets movies by category.
+        /// Gets movies by category from enabled adapter sources.
+        /// Directory-only sources for the category are exposed via /FmhyPlugin/SourceLinks.
         /// </summary>
         public async Task<List<MovieItem>> GetMoviesByCategoryAsync(string category, CancellationToken cancellationToken = default)
         {
@@ -696,6 +744,7 @@ namespace FmhyPlugin.Services
             }
 
             var sources = GetEnabledSources()
+                .Where(s => _adapters.ContainsKey(s.Id))
                 .Where(s => string.Equals(s.Category, normalizedCategory, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (sources.Count == 0)
@@ -703,7 +752,7 @@ namespace FmhyPlugin.Services
                 return new List<MovieItem>();
             }
 
-            var movies = await GetFeaturedFromSourcesAsync(sources, cancellationToken).ConfigureAwait(false);
+            var movies = await GetFeaturedFromAdaptersAsync(sources, cancellationToken).ConfigureAwait(false);
             if (!cancellationToken.IsCancellationRequested)
             {
                 SetCache(cacheKey, movies, GetCacheDuration(GetConfiguration()));
@@ -730,48 +779,51 @@ namespace FmhyPlugin.Services
         }
 
         /// <summary>
-        /// Gets stream URL for a specific movie.
+        /// Gets stream links for a specific movie. Adapters return real links;
+        /// directory-only sources return the source's external site.
         /// </summary>
         public async Task<List<StreamLink>> GetStreamLinksAsync(string sourceId, string movieId)
         {
-            await Task.CompletedTask.ConfigureAwait(false);
             var links = new List<StreamLink>();
             try
             {
-                if (string.IsNullOrWhiteSpace(sourceId) || string.IsNullOrWhiteSpace(movieId))
+                if (string.IsNullOrWhiteSpace(sourceId))
                 {
-                    _logger.LogDebug("GetStreamLinksAsync called with an empty sourceId or movieId.");
+                    _logger.LogDebug("GetStreamLinksAsync called with an empty sourceId.");
                     return links;
                 }
 
-                var source = DefaultSources.FirstOrDefault(s => string.Equals(s.Id, sourceId, StringComparison.OrdinalIgnoreCase));
+                var source = DefaultSources.FirstOrDefault(s => string.Equals(s.Id, sourceId.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (source == null)
                 {
                     _logger.LogDebug("Unknown source id {SourceId} requested for stream links.", sourceId);
                     return links;
                 }
 
-                var watchUrl = $"{source.Url.TrimEnd('/')}/watch/{Uri.EscapeDataString(movieId)}";
-                var quality = string.IsNullOrWhiteSpace(source.Quality) ? "1080p" : source.Quality;
+                if (_adapters.TryGetValue(source.Id, out var adapter))
+                {
+                    if (string.IsNullOrWhiteSpace(movieId))
+                    {
+                        _logger.LogDebug("GetStreamLinksAsync called with an empty movieId for adapter source {SourceId}.", sourceId);
+                        return links;
+                    }
+
+                    var config = GetConfiguration();
+                    var context = new ContentAdapterContext(GetHttpClient(config), GetUserAgent(config), GetMaxResults(config));
+                    using var cts = new CancellationTokenSource();
+                    cts.CancelAfter(GetRequestTimeout(config));
+                    return await adapter.GetStreamLinksAsync(context, movieId.Trim(), cts.Token).ConfigureAwait(false);
+                }
+
+                // Directory-only source: return the real external site, not a synthetic /watch URL.
                 links.Add(new StreamLink
                 {
-                    Url = watchUrl,
-                    Quality = quality,
-                    Format = "hls",
+                    Url = source.Url,
+                    Quality = string.IsNullOrWhiteSpace(source.Quality) ? "Directory" : source.Quality,
+                    Format = "website",
                     Language = "en",
                     IsDirectPlay = false
                 });
-
-                if (quality == "4K")
-                {
-                    links.Add(new StreamLink { Url = watchUrl, Quality = "1080p", Format = "hls", Language = "en", IsDirectPlay = false });
-                    links.Add(new StreamLink { Url = watchUrl, Quality = "720p", Format = "hls", Language = "en", IsDirectPlay = false });
-                }
-                else if (quality == "1080p")
-                {
-                    links.Add(new StreamLink { Url = watchUrl, Quality = "720p", Format = "hls", Language = "en", IsDirectPlay = false });
-                }
-
                 return links;
             }
             catch (Exception ex)
@@ -779,6 +831,20 @@ namespace FmhyPlugin.Services
                 _logger.LogDebug(ex, "Failed to build stream links for source {SourceId}, movie {MovieId}.", sourceId, movieId);
                 return links;
             }
+        }
+
+        private SourceLinkInfo ToSourceLink(StreamingSource source)
+        {
+            return new SourceLinkInfo
+            {
+                SourceId = source.Id,
+                Name = source.Name,
+                Url = source.Url,
+                Description = source.Description,
+                Category = source.Category,
+                Quality = source.Quality,
+                IsAdapter = _adapters.ContainsKey(source.Id)
+            };
         }
 
         private static FmhyPluginConfiguration? GetConfiguration()
@@ -908,7 +974,7 @@ namespace FmhyPlugin.Services
             }
         }
 
-        private async Task<List<MovieItem>> GetFeaturedFromSourcesAsync(List<StreamingSource> sources, CancellationToken cancellationToken)
+        private async Task<List<MovieItem>> GetFeaturedFromAdaptersAsync(List<StreamingSource> sources, CancellationToken cancellationToken)
         {
             var config = GetConfiguration();
             var httpClient = GetHttpClient(config);
@@ -921,7 +987,7 @@ namespace FmhyPlugin.Services
             using var semaphore = new SemaphoreSlim(MaxConcurrentSources);
 
             var tasks = sources.Select(source =>
-                GetFeaturedSourceSafeAsync(semaphore, httpClient, source, maxResults, userAgent, perSourceTimeout, cts.Token)).ToList();
+                GetFeaturedFromAdapterSafeAsync(semaphore, httpClient, _adapters[source.Id], source, maxResults, userAgent, perSourceTimeout, cts.Token)).ToList();
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
             return results
@@ -932,9 +998,10 @@ namespace FmhyPlugin.Services
                 .ToList();
         }
 
-        private async Task<SourceOutcome> SearchSourceSafeAsync(
+        private async Task<SourceOutcome> SearchAdapterSafeAsync(
             SemaphoreSlim semaphore,
             HttpClient httpClient,
+            IContentSourceAdapter adapter,
             StreamingSource source,
             string query,
             int maxResults,
@@ -952,23 +1019,24 @@ namespace FmhyPlugin.Services
                 linked.CancelAfter(perSourceTimeout);
                 try
                 {
-                    var movies = await SearchSourceAsync(httpClient, source, query, maxResults, userAgent, linked.Token).ConfigureAwait(false);
+                    var context = new ContentAdapterContext(httpClient, userAgent, maxResults);
+                    var movies = await adapter.SearchAsync(context, query, linked.Token).ConfigureAwait(false);
                     return new SourceOutcome(movies, false, false);
                 }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested)
                 {
-                    _logger.LogDebug("Search timed out or was cancelled for source {Source}.", source.Name);
+                    _logger.LogDebug("Search timed out or was cancelled for adapter source {Source}.", source.Name);
                     return new SourceOutcome(new List<MovieItem>(), true, true);
                 }
             }
             catch (OperationCanceledException) when (globalToken.IsCancellationRequested)
             {
-                _logger.LogDebug("Global search deadline reached before querying source {Source}.", source.Name);
+                _logger.LogDebug("Global search deadline reached before querying adapter source {Source}.", source.Name);
                 return new SourceOutcome(new List<MovieItem>(), true, true);
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Search failed for source {Source}.", source.Name);
+                _logger.LogDebug(ex, "Adapter search failed for source {Source}.", source.Name);
                 return new SourceOutcome(new List<MovieItem>(), true, false);
             }
             finally
@@ -980,9 +1048,10 @@ namespace FmhyPlugin.Services
             }
         }
 
-        private async Task<SourceOutcome> GetFeaturedSourceSafeAsync(
+        private async Task<SourceOutcome> GetFeaturedFromAdapterSafeAsync(
             SemaphoreSlim semaphore,
             HttpClient httpClient,
+            IContentSourceAdapter adapter,
             StreamingSource source,
             int maxResults,
             string userAgent,
@@ -999,23 +1068,24 @@ namespace FmhyPlugin.Services
                 linked.CancelAfter(perSourceTimeout);
                 try
                 {
-                    var movies = await GetFeaturedFromSourceAsync(httpClient, source, maxResults, userAgent, linked.Token).ConfigureAwait(false);
+                    var context = new ContentAdapterContext(httpClient, userAgent, maxResults);
+                    var movies = await adapter.GetFeaturedAsync(context, linked.Token).ConfigureAwait(false);
                     return new SourceOutcome(movies, false, false);
                 }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested)
                 {
-                    _logger.LogDebug("Featured fetch timed out or was cancelled for source {Source}.", source.Name);
+                    _logger.LogDebug("Featured fetch timed out or was cancelled for adapter source {Source}.", source.Name);
                     return new SourceOutcome(new List<MovieItem>(), true, true);
                 }
             }
             catch (OperationCanceledException) when (globalToken.IsCancellationRequested)
             {
-                _logger.LogDebug("Global featured deadline reached before querying source {Source}.", source.Name);
+                _logger.LogDebug("Global featured deadline reached before querying adapter source {Source}.", source.Name);
                 return new SourceOutcome(new List<MovieItem>(), true, true);
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Featured fetch failed for source {Source}.", source.Name);
+                _logger.LogDebug(ex, "Adapter featured fetch failed for source {Source}.", source.Name);
                 return new SourceOutcome(new List<MovieItem>(), true, false);
             }
             finally
@@ -1025,126 +1095,6 @@ namespace FmhyPlugin.Services
                     semaphore.Release();
                 }
             }
-        }
-
-        private async Task<List<MovieItem>> SearchSourceAsync(
-            HttpClient httpClient,
-            StreamingSource source,
-            string query,
-            int maxResults,
-            string userAgent,
-            CancellationToken cancellationToken)
-        {
-            var movies = new List<MovieItem>();
-            var searchUrl = $"{source.Url.TrimEnd('/')}/search?q={Uri.EscapeDataString(query)}";
-
-            using var request = new HttpRequestMessage(HttpMethod.Get, searchUrl);
-            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogDebug("Search request to {Source} returned HTTP {StatusCode}.", source.Name, (int)response.StatusCode);
-                return movies;
-            }
-
-            var html = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var doc = new HtmlDocument();
-            doc.LoadHtml(html);
-
-            // Parse search results - this is a generic parser
-            // Each site has different HTML structure, so we use common patterns
-            var movieNodes = doc.DocumentNode.SelectNodes("//div[contains(@class, 'movie') or contains(@class, 'film') or contains(@class, 'item')]");
-            if (movieNodes == null)
-            {
-                return movies;
-            }
-
-            foreach (var node in movieNodes.Take(maxResults))
-            {
-                var titleNode = node.SelectSingleNode(".//h2|.//h3|.//a[contains(@class, 'title')]|.//span[contains(@class, 'title')]");
-                var linkNode = node.SelectSingleNode(".//a[@href]");
-                var imgNode = node.SelectSingleNode(".//img[@src]");
-
-                if (titleNode != null && linkNode != null)
-                {
-                    movies.Add(new MovieItem
-                    {
-                        Id = Guid.NewGuid().ToString("N"),
-                        Title = titleNode.InnerText.Trim(),
-                        StreamUrl = linkNode.GetAttributeValue("href", ""),
-                        PosterUrl = imgNode?.GetAttributeValue("src", "") ?? "",
-                        SourceId = source.Id,
-                        SourceName = source.Name,
-                        Quality = source.Quality,
-                        Category = source.Category
-                    });
-                }
-            }
-
-            return movies;
-        }
-
-        private async Task<List<MovieItem>> GetFeaturedFromSourceAsync(
-            HttpClient httpClient,
-            StreamingSource source,
-            int maxResults,
-            string userAgent,
-            CancellationToken cancellationToken)
-        {
-            var movies = new List<MovieItem>();
-
-            using var request = new HttpRequestMessage(HttpMethod.Get, source.Url);
-            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogDebug("Featured request to {Source} returned HTTP {StatusCode}.", source.Name, (int)response.StatusCode);
-                return movies;
-            }
-
-            var html = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var doc = new HtmlDocument();
-            doc.LoadHtml(html);
-
-            // Parse featured movies from homepage
-            var movieNodes = doc.DocumentNode.SelectNodes("//div[contains(@class, 'movie') or contains(@class, 'film') or contains(@class, 'item') or contains(@class, 'card')]");
-            if (movieNodes == null)
-            {
-                return movies;
-            }
-
-            foreach (var node in movieNodes.Take(maxResults))
-            {
-                var titleNode = node.SelectSingleNode(".//h2|.//h3|.//a[contains(@class, 'title')]|.//span[contains(@class, 'title')]|.//img[@alt]");
-                var linkNode = node.SelectSingleNode(".//a[@href]");
-                var imgNode = node.SelectSingleNode(".//img[@src]");
-
-                if (titleNode != null)
-                {
-                    var title = titleNode.InnerText.Trim();
-                    if (string.IsNullOrEmpty(title) && imgNode != null)
-                    {
-                        title = imgNode.GetAttributeValue("alt", "");
-                    }
-
-                    if (!string.IsNullOrEmpty(title))
-                    {
-                        movies.Add(new MovieItem
-                        {
-                            Id = Guid.NewGuid().ToString("N"),
-                            Title = title,
-                            StreamUrl = linkNode?.GetAttributeValue("href", "") ?? $"{source.Url.TrimEnd('/')}/watch",
-                            PosterUrl = imgNode?.GetAttributeValue("src", "") ?? "",
-                            SourceId = source.Id,
-                            SourceName = source.Name,
-                            Quality = source.Quality,
-                            Category = source.Category
-                        });
-                    }
-                }
-            }
-
-            return movies;
         }
 
         private readonly record struct SourceOutcome(List<MovieItem> Movies, bool Failed, bool TimedOut);

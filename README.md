@@ -10,6 +10,8 @@ A Jellyfin plugin that lists free movie sources curated from [fmhy.net](https://
 
 This plugin targets Jellyfin 12.4 only. It is not compatible with Jellyfin 10.x or 11.x.
 
+Content comes from API adapters (Internet Archive, Wikimedia Commons); FAST/streaming sites and other classics sources are directory links to their external sites and are not scraped.
+
 ## Installation (Termux / Linux)
 
 1. Download or build `FmhyPlugin.zip`.
@@ -63,11 +65,13 @@ If no configuration has been saved, the plugin uses a curated default subset of 
 | `/FmhyPlugin/Sources` | GET | All available sources |
 | `/FmhyPlugin/Sources/Enabled` | GET | Enabled sources |
 | `/FmhyPlugin/Sources/Recommended` | GET | Curated default-enabled source ids |
-| `/FmhyPlugin/Search?query=&page=&pageSize=` | GET | Concurrent bounded search (partial results on timeout) |
-| `/FmhyPlugin/Featured` | GET | Featured items from the first 10 enabled sources |
-| `/FmhyPlugin/Category/{category}` | GET | Items by category |
+| `/FmhyPlugin/SourceLinks?category=` | GET | Directory links for enabled non-adapter sources (external sites) |
+| `/FmhyPlugin/SourceLinks/{sourceId}` | GET | External link details for one source |
+| `/FmhyPlugin/Search?query=&page=&pageSize=` | GET | Concurrent bounded search across adapter sources (partial results on timeout) |
+| `/FmhyPlugin/Featured` | GET | Featured items from enabled adapter sources (Internet Archive, Wikimedia Commons) |
+| `/FmhyPlugin/Category/{category}` | GET | Items by category from adapter sources |
 | `/FmhyPlugin/Categories` | GET | Available categories |
-| `/FmhyPlugin/StreamLinks/{sourceId}/{movieId}` | GET | Constructed stream links for an item |
+| `/FmhyPlugin/StreamLinks/{sourceId}/{movieId}` | GET | Real stream/download links for adapter sources; external site link for directory sources |
 | `/FmhyPlugin/Configuration` | GET/POST | Read/update plugin configuration |
 
 ## Building from source
@@ -101,13 +105,22 @@ pkg install dotnet-sdk-10.0
 
 The published folder contains `FmhyPlugin.dll`, `HtmlAgilityPack.dll`, `FmhyPlugin.deps.json`, `meta.json` (and optionally `FmhyPlugin.pdb`), and must not contain `Jellyfin.Controller.dll`, `Jellyfin.Model.dll`, or `Jellyfin.Common.dll`.
 
+### Smoke test against a running server
+
+```bash
+./tests/smoke.sh http://127.0.0.1:8096
+```
+
+This checks `/FmhyPlugin/Categories`, `/FmhyPlugin/Sources`, directory `SourceLinks`, `/FmhyPlugin/Featured` (expects real Internet Archive / Wikimedia Commons titles and rejects site chrome such as "Hoopla logo", "Logo loading", or "Open Menu"), `/FmhyPlugin/Search`, and both plugin pages.
+
 ## Known limitations
 
-- **No in-Jellyfin playback integration.** Stream links open external watch URLs in a new browser tab; the plugin does not implement a Jellyfin media source provider or in-player streaming.
+- **No in-Jellyfin playback integration.** Stream links open external watch/download URLs in a new browser tab; the plugin does not implement a Jellyfin media source provider or in-player streaming.
 - **Endpoints are anonymous.** No `[Authorize]` attributes are applied to the plugin API in this release. Anyone who can reach the Jellyfin server can read/save plugin configuration and call the source endpoints. This is a security TODO for a future pass (add authorization policies and update the plugin pages to send the modern `Authorization: MediaBrowser Token="..."` header).
-- **Scraping is generic and best-effort.** Each source is queried with generic HTML selectors; many sources may return no results, block requests, or require sign-in/geo availability. Search is bounded to ~25 seconds overall and 8 concurrent sources; partial results are flagged in the UI.
-- **Default sources are a curated subset.** Only 20 legal/archive-oriented sources are enabled by default; the rest of the 458-source list can be enabled manually in configuration.
-- Search result links are constructed as `<source>/watch/<movieId>` and are not verified stream manifests.
+- **Real content adapters are limited.** Only **Internet Archive** (`archive`) and **Wikimedia Commons** (`wikimedia`) return real items via their public APIs. FAST/streaming sites (Tubi, Pluto, Plex, Hoopla, Kanopy, etc.) and other classics sites are **directory-only**: they render as external site cards and are never scraped. The Library of Congress API was not enabled as an adapter because its endpoint is Cloudflare-challenged for server-side requests; it is directory-only for now.
+- **Search and Featured only query adapter sources.** Search is bounded to ~25 seconds overall and 8 concurrent sources; partial results are flagged in the UI.
+- **Default sources are a curated subset.** 20 legal/archive-oriented sources are enabled by default, including the Internet Archive and Wikimedia Commons adapters.
+- Generic HTML scraping has been removed; there are no synthetic `<source>/watch/<movieId>` URLs or fake movie cards for directory-only sites.
 
 ## Credits
 
